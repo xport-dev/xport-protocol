@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://cdn.xport.dev/logo/xport_logo_w.png">
+  <img alt="Xport logo" src="https://cdn.xport.dev/logo/xport_logo.png" width="420">
+</picture>
+
 # Xport Protocol Specifications
 
 This repository is the **normative specification** of the protocols spoken by
