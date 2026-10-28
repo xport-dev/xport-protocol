@@ -1,6 +1,6 @@
 # Contributing
 
-Thank you for helping improve the Xport protocol specifications. This
+Thank you for helping improve the xPort protocol specifications. This
 repository holds normative documents: precision matters more than prose.
 
 ## The RFC process

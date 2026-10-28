@@ -1,17 +1,17 @@
 ```
 RFC:           0001
-Title:         Xport Tunnel Protocol
+Title:         xPort Tunnel Protocol
 Author:        Sascha Klein <akyroslabs@gmail.com>
 Status:        Stable
 Supersedes:    none
 Superseded-by: none
 ```
 
-# RFC-0001 — Xport Tunnel Protocol
+# RFC-0001 — xPort Tunnel Protocol
 
 ## 1. Introduction
 
-This document specifies the Xport tunnel protocol between the CLI client
+This document specifies the xPort tunnel protocol between the CLI client
 (`xport-dev/xport-cli`) and the relay (`xport-dev/xport-relay`): how a
 local service gets a public URL. The text is normative for the shipped
 implementation; where it is intentionally looser, an *Implementation

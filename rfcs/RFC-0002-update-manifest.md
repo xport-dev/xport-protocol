@@ -11,7 +11,7 @@ Superseded-by: none
 
 ## 1. Introduction
 
-This document specifies `version.json`, the signed release feed the Xport
+This document specifies `version.json`, the signed release feed the xPort
 CLI (`xport-dev/xport-cli`) fetches to discover, download, and verify
 self-updates. The feed is published to a static object-storage bucket
 (default `https://releases.xport.dev`, manifest at `/version.json`) by the

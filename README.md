@@ -1,12 +1,12 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://cdn.xport.dev/logo/xport_logo_w.png">
-  <img alt="Xport logo" src="https://cdn.xport.dev/logo/xport_logo.png" width="420">
+  <img alt="xPort logo" src="https://cdn.xport.dev/logo/xport_logo.png" width="420">
 </picture>
 
-# Xport Protocol Specifications
+# xPort Protocol Specifications
 
 This repository is the **normative specification** of the protocols spoken by
-the [Xport](https://xport.sh) tunneling stack: the wire protocol between the
+the [xPort](https://xport.sh) tunneling stack: the wire protocol between the
 CLI client and the relay, and the signed release update manifest served to
 self-updating clients.
 
@@ -29,7 +29,7 @@ The implementation repositories are:
 
 | RFC | Title | Status |
 | --- | ----- | ------ |
-| [RFC-0001](rfcs/RFC-0001-tunnel-protocol.md) | Xport Tunnel Protocol | Stable |
+| [RFC-0001](rfcs/RFC-0001-tunnel-protocol.md) | xPort Tunnel Protocol | Stable |
 | [RFC-0002](rfcs/RFC-0002-update-manifest.md) | Release Update Manifest | Stable |
 
 ### Status meanings
