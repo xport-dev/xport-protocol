@@ -45,4 +45,4 @@ discuss, and let a maintainer move the document through the status table.
 ## License
 
 Business Source License 1.1 — see [LICENSE](LICENSE). Change date is four
-years from publication of each version; the change license is GPL-3.0-or-later.
+years from publication of each version; the change license is Apache-2.0.

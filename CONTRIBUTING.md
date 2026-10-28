@@ -53,4 +53,4 @@ documents together.
 ## License
 
 By contributing you agree that your contributions are licensed under the
-repository's [LICENSE](../LICENSE) (BSL 1.1, change license GPL-3.0-or-later).
+repository's [LICENSE](../LICENSE) (BSL 1.1, change license Apache-2.0).
