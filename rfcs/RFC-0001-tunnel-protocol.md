@@ -11,77 +11,67 @@ Superseded-by: none
 
 ## 1. Introduction
 
-This document specifies the Xport tunnel protocol: how the Xport CLI client
-connects a local service to a public URL served by the Xport relay. It is
-spoken between the client (`xport-dev/xport-cli`) and the relay
-(`xport-dev/xport-relay`). This text is normative for the shipped
-implementation; where the implementation is intentionally looser, an
-*Implementation note* says so.
+This document specifies the Xport tunnel protocol between the CLI client
+(`xport-dev/xport-cli`) and the relay (`xport-dev/xport-relay`): how a
+local service gets a public URL. The text is normative for the shipped
+implementation; where it is intentionally looser, an *Implementation
+note* says so. The key words `MUST`, `MUST NOT`, `SHOULD`, `SHOULD NOT`,
+and `MAY` are to be interpreted as described in RFC 2119.
 
 ### 1.1 Terminology
 
 | Term | Meaning |
 | ---- | ------- |
 | relay | Public server accepting client connections, resolving host labels to sessions, bridging tunneled traffic. |
-| client | The CLI program running on the developer's machine. |
-| session | One registered tunnel: a public name bound to a local target for a bounded lifetime. |
-| host label | First DNS label of the public host name; the session name (`demo.xport.sh` → `demo`). |
-| control connection | Long-lived client→relay WebSocket per session carrying JSON registration and heartbeat messages. |
-| data connection | Client→relay WebSocket standing by to carry exactly one HTTP request/response pair, then retired. |
+| client / gateway | The CLI on the developer's machine / the optional TLS-terminating edge routing by host name in front of the relay. |
+| session / host label | One registered tunnel: a public name (the first DNS label, `demo.xport.sh` → `demo`) bound to a local target for a bounded lifetime. |
 | visitor | Public HTTP client (browser, API consumer) hitting the session's URL. |
-| gateway | Optional edge in front of the relay terminating public TLS and routing by host name; the relay does this itself when absent. |
 
-## 2. Conventions
+## 2. Architecture
 
-The key words `MUST`, `MUST NOT`, `SHOULD`, `SHOULD NOT`, and `MAY` in this
-document are to be interpreted as described in RFC 2119.
-
-## 3. Architecture
-
-All connections are client-initiated: the client (typically behind NAT)
-dials the relay; the relay never dials out. Three planes exist: a **control
-plane** (`/v1/control`) for registration, heartbeats, and teardown; a
-**data plane** (`/v1/data`) of standing connections the client opens and the
-relay consumes one request each; and a **public plane** (`/`) serving
-visitor HTTP traffic routed by host label.
+All connections are client-initiated (the client is typically behind NAT);
+the relay never dials out. Three planes exist: **control** (`/v1/control`:
+registration, heartbeats, teardown), **data** (`/v1/data`: standing
+connections the relay consumes one request each), and **public** (`/`:
+visitor HTTP traffic routed by host label).
 
 ```text
 visitor ──HTTPS──> gateway? ──> relay ──WS(data)──> client ──HTTP──> target
                         ▲              ▲──WS(control)──┘
 ```
 
-## 4. Transport
+## 3. Transport
 
 Both planes use WebSocket (RFC 6455) over TLS (`wss`); client-facing
-endpoints additionally authenticate with a bearer token (Section 8.3).
+endpoints additionally authenticate with a bearer token (Section 7.3).
 Control messages are JSON documents, one per **text** frame. Data
-connections carry a raw byte stream over **binary** frames: each write is
-one binary message, reads concatenate binary payloads, incoming text frames
-are ignored. No message-level framing exists beyond this — HTTP semantics
-(Section 6) delimit the stream.
+connections carry a raw byte stream over **binary** frames (one binary
+message per write; reads concatenate payloads; text frames ignored). No
+message-level framing exists beyond this — HTTP semantics (Section 5)
+delimit the stream.
 
 The relay MAY accept `ws://` (unencrypted) for development; production
 relays MUST terminate TLS at the gateway or at the relay itself.
 
-## 5. Control plane
+## 4. Control plane
 
-Endpoint: `wss://<relay>/v1/control`. The first message on a newly opened
-control connection MUST be `register`, arriving within **30 s** (register
-timeout); otherwise the relay rejects the connection. Each message is one
-JSON text frame with a `type` discriminator; unknown types are ignored.
+Endpoint: `wss://<relay>/v1/control`. The first message on a new control
+connection MUST be `register`, within **30 s** (register timeout), else the
+relay rejects the connection. Each message is one JSON text frame with a
+`type` discriminator; unknown types are ignored.
 
-### 5.1 Messages
+### 4.1 Messages
 
 | Type | Direction | Meaning |
 | ---- | --------- | ------- |
-| `register` | client → relay | Request a session (Section 5.2) |
-| `registered` | relay → client | Session granted (Section 5.3) |
-| `error` | relay → client | Registration rejected; carries `error` (human-readable) |
+| `register` | client → relay | Request a session (Section 4.2) |
+| `registered` | relay → client | Session granted (Section 4.3) |
+| `error` | relay → client | Registration rejected; carries `error` (human-readable) and optional `code` (machine-readable, Section 8.2) |
 | `ping` | client → relay | Heartbeat |
 | `pong` | relay → client | Heartbeat reply |
 | `close` | client → relay | Graceful teardown of this session |
 
-### 5.2 `register`
+### 4.2 `register`
 
 ```json
 {"type":"register","name":"demo","target":"http://localhost:3000","expires":"30m","password":"optional-shared-secret"}
@@ -93,48 +83,52 @@ JSON text frame with a `type` discriminator; unknown types are ignored.
 | `name` | string | no | Requested host label. Absent → server assigns a random 5-char Crockford base32 ID (`0-9 a-v` minus `i`,`l`,`u`; 32 symbols). |
 | `target` | string | no | Local service URL the client replays to, e.g. `http://localhost:3000`. |
 | `expires` | string | no | Requested lifetime as a duration string (`30m`, `2h`). Absent → default **24 h**; above the maximum (**168 h**) → rejected. |
-| `password` | string | no | Shared secret guarding the public URL (Section 7.2). |
+| `password` | string | no | Shared secret guarding the public URL (Section 5.2). |
 
 A requested name MUST match `^[a-z0-9][a-z0-9-]{0,31}$` (DNS-safe:
 lowercase letters, digits, hyphens, ≤ 32 chars), MUST NOT be reserved
-(Section 9.2), and MUST NOT already be taken. A rejected `register` yields
-an `error` message and a close with code 1008 (policy violation).
+(Section 8.2), and MUST NOT already be taken.
 
-### 5.3 `registered`
+Additionally the name MUST be permitted by the server's name policy for
+the client's authenticated identity (Section 7.3). Servers MAY reject
+custom names for anonymous or unentitled clients (`name_policy` error
+code) or ignore the request and assign a generated name instead — the
+assigned name is always reported in `registered` (4.3). Servers MAY bind
+names permanently to entitled identities (reserved names surviving
+sessions); this is server policy, not visible on the wire. A rejected
+`register` yields an `error` and close code 1008 (policy violation).
+
+### 4.3 `registered`
 
 Reply: `{"type":"registered","name":"demo","url":"https://demo.xport.sh",
 "expires_at":"2026-10-19T12:00:00Z"}` — `name` is the assigned name, `url`
-is the relay's public URL template (default `https://{name}.xport.sh`) with
-`{name}` substituted, `expires_at` RFC 3339.
+the public URL template (default `https://{name}.xport.sh`) with `{name}`
+substituted, `expires_at` RFC 3339. The relay MAY add an informative
+`capabilities` object (`max_ttl_seconds`, `name_source`, …); clients MUST
+tolerate its absence.
 
-### 5.4 Heartbeats and lifecycle
+### 4.4 Heartbeats and lifecycle
 
 The client SHOULD send `ping` every **30 s**; the relay answers `pong` and
-closes the connection if no message arrives within **60 s** (read idle
-timeout). Sending `close` unregisters the session and closes with code 1000.
-A session ends when its TTL expires, the control connection is lost (either
-side), the client sends `close`, or the relay shuts down; ending a session
-MUST close all of its queued data connections. Session state is in-memory
-only — a relay restart drops every session and clients MUST re-register.
-Expired sessions are reaped by periodic cleanup (default **1 min**) and on
-lookup.
+closes the connection after **60 s** of read idle. `close` unregisters the
+session (close code 1000). A session also ends on TTL expiry, control loss,
+or relay shutdown; ending it MUST close its queued data connections.
+Session state is in-memory only — a relay restart drops every session and
+clients MUST re-register. Expired sessions are reaped by periodic cleanup
+(default **1 min**) and on lookup.
 
-## 6. Data plane
+## 5. Data plane
 
 Endpoint: `wss://<relay>/v1/data`, header `X-Session-Name: <name>` naming
-the session (plus the bearer token). The relay queues the connection on that
-session; a queued connection carries exactly one request/response pair and
-is then closed. The client SHOULD keep **4** standing data connections per
-session and replace each as it is consumed (default reconnect backoff
-**500 ms**).
+the session (plus the bearer token). The relay queues the connection; a
+queued connection carries exactly one request/response pair and is then
+closed. The client SHOULD keep **4** standing data connections and replace
+each as consumed (default reconnect backoff **500 ms**). The relay holds at
+most **32** queued connections per session; one that cannot be queued
+within **30 s** is refused (close code 1013). A visitor request waits at
+most **10 s** (acquire timeout) for a queued connection, else gets **502**.
 
-The relay holds at most **32** queued data connections per session (queue
-depth). A connection that cannot be queued within **30 s** (queue wait) is
-refused with close code 1013 (try again later). When a visitor request
-arrives, the relay waits at most **10 s** (acquire timeout) for a queued
-data connection; on timeout it answers the visitor **502**.
-
-### 6.1 Request serialization
+### 5.1 Request serialization
 
 The relay serializes the visitor's request as an HTTP/1.1 preamble:
 
@@ -147,102 +141,104 @@ Connection: close
 {"name":"example"}
 ```
 
-The request line is `METHOD <request-target> HTTP/1.1`. Headers are copied
-verbatim; the `Host` header is preserved; the relay sets `Connection:
-close` so the target's response is self-terminating. The request body
-follows the blank line and is streamed without a size cap.
+The request line is `METHOD <request-target> HTTP/1.1`; headers are copied
+verbatim with `Host` preserved; the relay sets `Connection: close` so the
+target's response is self-terminating. The body follows the blank line and
+streams uncapped. *Implementation note*: the shipped relay bounds only the
+request header block (1 MiB) on its public listener.
 
-*Implementation note*: the shipped relay bounds only the request header
-block (1 MiB) on its public listener; bodies stream unbounded.
+### 5.2 Client replay
 
-### 6.2 Client replay
+The client parses the preamble, then: (1) connects to the session's
+`target` over TCP (default port **80**; the scheme is treated as `http`);
+(2) writes the request, preserving the public `Host` header and forcing
+`Connection: close`; (3) pipes the raw response bytes back until the target
+closes. The data connection is one-shot: both sides close after the
+response.
 
-The client reads the preamble with an HTTP/1.1 request parser, then:
-(1) connects to the session's `target` over TCP (default port **80** when
-the URL names none; the scheme is treated as `http`); (2) writes the
-request to the target, preserving the public `Host` header and forcing
-`Connection: close`; (3) pipes the raw response bytes — status line,
-headers, body — back until the target closes the connection. The data
-connection is one-shot: both sides close it after the response.
+### 5.3 Response relaying
 
-### 6.3 Response relaying
+The relay parses the response, strips hop-by-hop headers (Section 6.4),
+copies the remaining headers and status to the visitor, and streams the
+body arbitrarily long (large downloads, SSE) — no response write deadline.
 
-The relay parses the response with an HTTP/1.1 response parser, strips
-hop-by-hop headers (Section 7.4), copies the remaining headers and the
-status code to the visitor, and streams the body for arbitrarily long
-(large downloads, SSE); the relay imposes no response write deadline.
+## 6. Public handler
 
-## 7. Public handler
+Everything outside `/v1/` and `/healthz` is public traffic, resolved as
+follows.
 
-Everything on the relay outside `/v1/` and `/healthz` is public traffic.
-
-### 7.1 Host label resolution
+### 6.1 Host label resolution
 
 The session is the first DNS label of the `Host` header, lowercased, port
-stripped (`demo.xport.sh:443` → `demo`). IPv6 literals — bracketed
-(`[::1]:8080`) or raw (`2001:db8::1`) — are never tunnel hosts and resolve
-to no session. Unknown or expired sessions get **404** (never 410: whether
-a name existed is not revealed).
+stripped (`demo.xport.sh:443` → `demo`). IPv6 literals are never tunnel
+hosts and resolve to no session. Unknown or expired sessions get **404**
+(never 410: whether a name existed is not revealed).
 
-### 7.2 Password protection
+### 6.2 Password protection
 
 If the session registered a `password`, the visitor MUST authenticate with
-HTTP Basic auth. The Basic username is ignored; the password is the shared
-secret, compared in constant time. After **10** consecutive failed attempts
-the session refuses further attempts for **60 s** (lockout); a correct
-password resets the counter. On failure the relay answers **401** with
+HTTP Basic auth (username ignored; the password is the shared secret,
+compared in constant time). After **10** failed attempts the session
+refuses further attempts for **60 s** (a correct password resets the
+counter). Failures answer **401** with
 `WWW-Authenticate: Basic realm="xport"`.
 
-### 7.3 Upstream failure semantics
+### 6.3 Upstream failure semantics
 
 If no data connection arrives within the acquire timeout, or the connection
-fails before a response parses, the relay answers **502**. The shipped relay
-does not emit 504; slow targets hold the visitor's request open.
+fails before a response parses, the relay answers **502** (the shipped
+relay does not emit 504; slow targets hold the visitor's request open).
 
-### 7.4 Hop-by-hop header stripping
+### 6.4 Hop-by-hop header stripping
 
-The relay MUST strip these response headers before copying to the visitor
-(they describe the client↔relay hop, not the relay↔visitor hop):
-`Connection`, `Keep-Alive`, `Proxy-Authenticate`, `Proxy-Authorization`,
-`TE`, `Trailer`, `Transfer-Encoding`, `Upgrade`.
+The relay MUST strip these response headers (they describe the
+client↔relay hop, not the relay↔visitor hop): `Connection`, `Keep-Alive`,
+`Proxy-Authenticate`, `Proxy-Authorization`, `TE`, `Trailer`,
+`Transfer-Encoding`, `Upgrade`.
 
-## 8. Security considerations
+## 7. Security considerations
 
-### 8.1 TLS termination and visibility
+### 7.1 TLS termination and visibility
 
 Public HTTPS terminates at the gateway or the relay; the client↔relay
-WebSockets are TLS-protected the same way. Traffic is plaintext at the
+WebSockets are TLS-protected the same way, but traffic is plaintext at the
 relay. **This protocol is not content-blind**: the relay operator can, in
 principle, observe all tunneled traffic. Zero-knowledge forwarding is out of
-scope and reserved for future work (e.g. client-encrypted file shares where
-the key travels in the URL fragment, which servers never see).
+scope, reserved for future work (client-side encryption with the key in the
+URL fragment, which servers never see).
 
-### 8.2 Trust boundaries
+### 7.2 Trust boundaries
 
-Visitor ↔ relay is unauthenticated public TLS. Relay ↔ client requires the
-bearer token. Client ↔ target is plain HTTP on loopback or the local
-network, trusted by construction.
+Visitor ↔ relay is unauthenticated public TLS. Relay ↔ client carries the
+bearer token. Client ↔ target is plain HTTP on loopback or the LAN, trusted
+by construction.
 
-### 8.3 Client authentication
+### 7.3 Client authentication
 
-Client-facing endpoints (`/v1/control`, `/v1/data`) require
-`Authorization: Bearer <token>` when the relay is configured with a token;
-comparison is constant-time over SHA-256 digests. An empty token disables
-authentication (development only).
+Client-facing endpoints (`/v1/control`, `/v1/data`) carry
+`Authorization: Bearer <token>`; whether a token is required, and which
+names and TTLs the identity may request (Section 4.2), is server policy
+enforced in one of two configured modes. `token` mode compares against a
+configured static token in constant time (SHA-256 digests; an empty token
+disables authentication, development only). `oauth` mode validates the
+token via an RFC 7662-style introspection endpoint at an account server
+and MAY additionally accept tokenless requests as anonymous,
+entitlement-free clients. The wire format is identical in both modes —
+clients never learn which mode a relay runs.
 
-### 8.4 Brute-force mitigations
+### 7.4 Brute-force mitigations
 
 Session passwords have constant-time comparison and per-session lockout
-(Section 7.2). Bearer tokens are high-entropy and never echoed. Server-
-assigned names are unguessable (5 chars from a 32-symbol alphabet).
+(Section 5.2). Bearer tokens are high-entropy and never echoed. Server-
+assigned names are unguessable; their length is server policy (the default
+is 5 chars from a 32-symbol alphabet, longer e.g. for anonymous tiers).
 
-### 8.5 Limits (defaults)
+### 7.5 Limits (defaults)
 
 | Limit | Value |
 | ----- | ----- |
 | Default / maximum session TTL | 24 h / 168 h |
-| Control read idle / register timeout | 60 s / 30 s |
-| Client ping interval | 30 s |
+| Control read idle / register timeout / ping interval | 60 s / 30 s / 30 s |
 | Standing data connections per session | 4 |
 | Per-session data queue depth | 32 |
 | Data queue wait / visitor acquire timeout | 30 s / 10 s |
@@ -250,21 +246,20 @@ assigned names are unguessable (5 chars from a 32-symbol alphabet).
 | Expired-session cleanup interval | 1 min |
 | Password failures before 60 s lockout | 10 |
 
-## 9. IANA-style registries
+## 8. IANA-style registries
 
-### 9.1 WebSocket close codes
+### 8.1 WebSocket close codes
 
 | Code | When |
 | ---- | ---- |
 | 1000 | Graceful close after a `close` message or finished data connection |
 | 1006 | Abnormal client-side close |
-| 1008 | Rejected registration (late `register`, invalid name, name taken, `expires` over the maximum) |
-| 1011 | Relay ended the control session |
-| 1013 | Data connection refused: session saturated or gone (queue wait exceeded) |
+| 1008 | Rejected registration (late `register`, invalid/reserved/taken name, `name_policy`, `expires` over the maximum) |
+| 1011 / 1013 | Relay ended the control session / data connection refused (session saturated or gone, queue wait exceeded) |
 
-### 9.2 Other registries
+### 8.2 Other registries
 
-- **Control message types** (Section 5.1): `register`, `registered`,
+- **Control message types** (Section 4.1): `register`, `registered`,
   `error`, `ping`, `pong`, `close`.
 - **Reserved host labels**: `www`, `api`, `docs`, `relay`, `status`, `app`
   — infrastructure or documentation subdomains of the operator's public
@@ -272,15 +267,21 @@ assigned names are unguessable (5 chars from a 32-symbol alphabet).
 - **Registered header names**: `Authorization` (bearer, client-facing
   endpoints), `X-Session-Name` (data-plane session binding),
   `WWW-Authenticate` (401 challenges), `Host` (tunnel addressing).
+- **Error codes** (the `code` field of an `error` message, Section 4.1):
+  `late_register`, `invalid_name`, `name_taken`, `name_policy`,
+  `ttl_exceeded`, `invalid_target`, `unauthorized`. Unknown codes MUST
+  be treated like a plain `error` message.
 
-## 10. Versioning and extensibility
+## 9. Versioning and extensibility
 
-There is no capability negotiation. Adding or changing control message
-types, headers, or wire semantics requires a new RFC; if incompatible, it
-supersedes this one. Relay deployments SHOULD accept older clients for at
-least one major protocol revision after a successor RFC is published.
+There is no handshake negotiation; servers MAY advertise informative
+capabilities in `registered` (Section 4.3), and clients MUST tolerate
+their absence. Adding or changing message types, headers, or wire
+semantics requires a new RFC (incompatible ones supersede this one).
+Relays SHOULD accept older clients for one major revision after a
+successor RFC is published.
 
-## 11. Sequence diagram
+## 10. Sequence diagram
 
 ```text
 client                        relay                      visitor
@@ -290,12 +291,9 @@ client                        relay                      visitor
   |-- WS /v1/data (x4) + X-Session-Name
   |== standby pool queued ======>|
   |                              |<---- GET /api/demo ------|
-  |<== HTTP/1.1 preamble =========|  (one data conn consumed)
-  |--- replay to localhost:3000  |
-  |<-- raw HTTP response --------|
+  |<== HTTP/1.1 preamble =========|
+  |--- replay → localhost:3000 → response
   |== response bytes ===========>|----- 200 OK + body ----->|
   |-- WS /v1/data (replacement)  |
-  |-- {"type":"ping"} ---------->|  (every 30 s)
-  |<-- {"type":"pong"} ----------|
   |-- {"type":"close"} --------->|  session unregistered
 ```
