@@ -130,8 +130,16 @@ Given a manifest, the compiled-in public key, and the client's
 5. **Verify the checksum**: SHA-256 of the downloaded bytes MUST equal the
    listed digest, compared in constant time.
 6. Only after every check passes MAY the client write the binary to disk —
-   to a fresh temp file, mode `0755`. The updater downloads and verifies;
-   swapping the running binary is the user's (or installer's) decision.
+   to a fresh temp file, mode `0755`, next to the running executable.
+7. **Install**: the client SHOULD then swap the running binary itself —
+   on POSIX by renaming the temp file over the executable (allowed while
+   it runs; the process keeps its old inode, new invocations get the new
+   image), on Windows via a detached helper of the client's own binary
+   that retries the rename until the parent exits and the OS releases the
+   lock. The previous binary SHOULD be kept as `<path>.bak-<version>`.
+   When the install directory is not writable, the client MUST keep the
+   verified temp file and tell the user how to install it (e.g.
+   `sudo install <path> /usr/local/bin/xport`) instead of failing silently.
 
 Clients SHOULD send the `User-Agent: xport-updater` header on feed
 requests. A release is **newer** than the running version only when both
