@@ -26,6 +26,7 @@ and `MAY` are to be interpreted as described in RFC 2119.
 | client / gateway | The CLI on the developer's machine / the optional TLS-terminating edge routing by host name in front of the relay. |
 | session / host label | One registered tunnel: a public name (the first DNS label, `demo.xport.sh` → `demo`) bound to a local target for a bounded lifetime. |
 | visitor | Public HTTP client (browser, API consumer) hitting the session's URL. |
+| traffic policy | Optional per-session CEL rule set enforced by the relay on public traffic (Section 4.5). |
 
 ## 2. Architecture
 
@@ -92,13 +93,13 @@ lowercase letters, digits, hyphens, ≤ 32 chars), MUST NOT be reserved
 (Section 8.2), and MUST NOT already be taken.
 
 Additionally the name MUST be permitted by the server's name policy for
-the client's authenticated identity (Section 7.3). Servers MAY reject
+the client's authenticated identity (Section 7.3): servers MAY reject
 custom names for anonymous or unentitled clients (`name_policy` error
-code) or ignore the request and assign a generated name instead — the
-assigned name is always reported in `registered` (4.3). Servers MAY bind
-names permanently to entitled identities (reserved names surviving
-sessions); this is server policy, not visible on the wire. A rejected
-`register` yields an `error` and close code 1008 (policy violation).
+code) or assign a generated name instead — the assigned name is always
+reported in `registered` (4.3). Servers MAY bind names permanently to
+entitled identities; this is server policy, not visible on the wire. A
+rejected `register` yields an `error` and close code 1008 (policy
+violation).
 
 ### 4.3 `registered`
 
@@ -122,32 +123,25 @@ clients MUST re-register. Expired sessions are reaped by periodic cleanup
 ### 4.5 Traffic policies
 
 A `policy` object holds ngrok-style rules in two phases, evaluated by the
-relay for every public request (and response) of the session:
+relay for every public request (and response) of the session. Each rule
+has a `name`, up to 8 `expressions` (CEL, ANDed; `true` matches
+everything), and 1–8 `actions` run in order, e.g.
+`{"on_http_request":[{"name":"admin-only","expressions":["req.URL.Path.startsWith('/admin')"],"actions":[{"type":"deny","config":{"status_code":403}}]}]}`. CEL variables: `req` (`Method`, `URL.Path`, `URL.RawPath`, `URL.RawQuery`,
+`Host`, `Proto`, `Headers` — canonical map of string → list), `conn`
+(`ClientIP`), and `res` (`StatusCode`, `Headers`) on the response phase.
+Request bodies are never exposed to expressions.
 
-```json
-{"on_http_request":[{"name":"admin-only","expressions":["req.URL.Path.startsWith('/admin')"],"actions":[{"type":"deny","config":{"status_code":403}}]}]}
-```
-
-Each rule has a `name`, up to 8 `expressions` (CEL, ANDed; `true` matches
-everything), and 1–8 `actions` run in order. CEL variables: `req`
-(`Method`, `URL.Path`, `URL.RawPath`, `URL.RawQuery`, `Host`, `Proto`,
-`Headers` — canonical map of string → list), `conn` (`ClientIP`), and
-`res` (`StatusCode`, `Headers`) on the response phase. Request bodies are
-never exposed to expressions.
-
-Request-phase action types: `deny` (`status_code`, `body`),
-`ip_restrictions` (`allow`/`deny` CIDR lists; deny wins),
-`rate_limit` (`capacity`, `rate` duration, optional `bucket_key` CEL
-expressions; excess → 429), `basic_auth` (`username`, `password`,
-`realm`), `redirect` (`url`, `status_code` 301/302/303/307/308),
-`add_headers`, `remove_headers`, `log`. Response-phase: `deny`,
-`add_headers`, `remove_headers`, `log`. Unknown types, expressions that do
-not compile or do not return bool, and policies above the size cap
-(**24 KiB** wire, 16 rules/phase) MUST be rejected at `register`.
-
-The first action that produces a final response (deny, redirect, rate
-limit, auth challenge) ends the request — it never reaches the client. A
-server without policy support rejects any `register` carrying one.
+Request-phase action types: `deny` (`status_code`, `body`), `ip_restrictions`
+(`allow`/`deny` CIDR lists, deny wins), `rate_limit` (`capacity`, `rate`
+duration, optional `bucket_key` CEL; excess → 429), `basic_auth`
+(`username`, `password`, `realm`), `redirect` (`url`, `status_code`
+301/302/303/307/308), `add_headers`, `remove_headers`, `log`. Response
+phase: `deny`, `add_headers`, `remove_headers`, `log`. Unknown types,
+non-bool or non-compiling expressions, and policies above the caps
+(**24 KiB** wire, 16 rules/phase) MUST be rejected at `register`. The
+first action producing a final response (deny, redirect, rate limit, auth
+challenge) ends the request — it never reaches the client. A server
+without policy support rejects any `register` carrying one.
 
 ## 5. Data plane
 
@@ -163,21 +157,11 @@ most **10 s** (acquire timeout) for a queued connection, else gets **502**.
 ### 5.1 Request serialization
 
 The relay serializes the visitor's request as an HTTP/1.1 preamble:
-
-```http
-POST /api/items HTTP/1.1
-Host: demo.xport.sh
-Content-Type: application/json
-Connection: close
-
-{"name":"example"}
-```
-
-The request line is `METHOD <request-target> HTTP/1.1`; headers are copied
-verbatim with `Host` preserved; the relay sets `Connection: close` so the
-target's response is self-terminating. The body follows the blank line and
-streams uncapped. *Implementation note*: the shipped relay bounds only the
-request header block (1 MiB) on its public listener.
+`METHOD <request-target> HTTP/1.1`, headers copied verbatim with `Host`
+preserved, `Connection: close` set so the target's response is
+self-terminating, then the body streaming uncapped. *Implementation
+note*: the shipped relay bounds only the request header block (1 MiB) on
+its public listener.
 
 ### 5.2 Client replay
 
@@ -260,10 +244,10 @@ clients never learn which mode a relay runs.
 
 ### 7.4 Brute-force mitigations
 
-Session passwords have constant-time comparison and per-session lockout
-(Section 5.2). Bearer tokens are high-entropy and never echoed. Server-
-assigned names are unguessable; their length is server policy (the default
-is 5 chars from a 32-symbol alphabet, longer e.g. for anonymous tiers).
+Session passwords compare in constant time with per-session lockout
+(Section 5.2). Bearer tokens are high-entropy and never echoed.
+Server-assigned names are unguessable; their length is server policy
+(default 5 chars from a 32-symbol alphabet, longer for anonymous tiers).
 
 ### 7.5 Limits (defaults)
 
@@ -286,7 +270,7 @@ is 5 chars from a 32-symbol alphabet, longer e.g. for anonymous tiers).
 | ---- | ---- |
 | 1000 | Graceful close after a `close` message or finished data connection |
 | 1006 | Abnormal client-side close |
-| 1008 | Rejected registration (late `register`, invalid/reserved/taken name, `name_policy`, `expires` over the maximum) |
+| 1008 | Rejected registration (late/invalid/reserved/taken name, `name_policy`, TTL over maximum, invalid policy) |
 | 1011 / 1013 | Relay ended the control session / data connection refused (session saturated or gone, queue wait exceeded) |
 
 ### 8.2 Other registries
@@ -294,24 +278,23 @@ is 5 chars from a 32-symbol alphabet, longer e.g. for anonymous tiers).
 - **Control message types** (Section 4.1): `register`, `registered`,
   `error`, `ping`, `pong`, `close`.
 - **Reserved host labels**: `www`, `api`, `docs`, `relay`, `status`, `app`
-  — infrastructure or documentation subdomains of the operator's public
-  domain; never registrable.
-- **Registered header names**: `Authorization` (bearer, client-facing
-  endpoints), `X-Session-Name` (data-plane session binding),
-  `WWW-Authenticate` (401 challenges), `Host` (tunnel addressing).
+  — infrastructure subdomains of the operator's public domain.
+- **Registered header names**: `Authorization` (bearer), `X-Session-Name`
+  (data-plane session binding), `WWW-Authenticate` (401 challenges),
+  `Host` (tunnel addressing).
 - **Error codes** (the `code` field of an `error` message, Section 4.1):
   `late_register`, `invalid_name`, `name_taken`, `name_policy`,
-  `ttl_exceeded`, `invalid_target`, `unauthorized`. Unknown codes MUST
-  be treated like a plain `error` message.
+  `ttl_exceeded`, `invalid_target`, `unauthorized`. Unknown codes MUST be
+  treated like a plain `error` message.
 
 ## 9. Versioning and extensibility
 
 There is no handshake negotiation; servers MAY advertise informative
 capabilities in `registered` (Section 4.3), and clients MUST tolerate
-their absence. Adding or changing message types, headers, or wire
-semantics requires a new RFC (incompatible ones supersede this one).
-Relays SHOULD accept older clients for one major revision after a
-successor RFC is published.
+their absence. Changing message types, headers, or wire semantics
+requires a new RFC (incompatible ones supersede this one). Relays SHOULD
+accept older clients for one major revision after a successor RFC is
+published.
 
 ## 10. Sequence diagram
 
@@ -326,6 +309,4 @@ client                        relay                      visitor
   |<== HTTP/1.1 preamble =========|
   |--- replay → localhost:3000 → response
   |== response bytes ===========>|----- 200 OK + body ----->|
-  |-- WS /v1/data (replacement)  |
-  |-- {"type":"close"} --------->|  session unregistered
 ```
