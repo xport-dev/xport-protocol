@@ -84,6 +84,8 @@ relay rejects the connection. Each message is one JSON text frame with a
 | `target` | string | no | Local service URL the client replays to, e.g. `http://localhost:3000`. |
 | `expires` | string | no | Requested lifetime as a duration string (`30m`, `2h`). Absent → default **24 h**; above the maximum (**168 h**) → rejected. |
 | `password` | string | no | Shared secret guarding the public URL (Section 5.2). |
+| `domain` | string | no | Custom domain the session additionally serves (BYOD). The server verifies the client's identity owns the domain (per its domain policy) and rejects otherwise; the `registered` `url` then carries the custom host. Absent → regular `{name}` host only. |
+| `policy` | object | no | Traffic policy (Section 4.5) enforced by the relay for this session's public traffic. The server compiles it at register and rejects the whole `register` when any rule, expression, or action is invalid. |
 
 A requested name MUST match `^[a-z0-9][a-z0-9-]{0,31}$` (DNS-safe:
 lowercase letters, digits, hyphens, ≤ 32 chars), MUST NOT be reserved
@@ -116,6 +118,36 @@ or relay shutdown; ending it MUST close its queued data connections.
 Session state is in-memory only — a relay restart drops every session and
 clients MUST re-register. Expired sessions are reaped by periodic cleanup
 (default **1 min**) and on lookup.
+
+### 4.5 Traffic policies
+
+A `policy` object holds ngrok-style rules in two phases, evaluated by the
+relay for every public request (and response) of the session:
+
+```json
+{"on_http_request":[{"name":"admin-only","expressions":["req.URL.Path.startsWith('/admin')"],"actions":[{"type":"deny","config":{"status_code":403}}]}]}
+```
+
+Each rule has a `name`, up to 8 `expressions` (CEL, ANDed; `true` matches
+everything), and 1–8 `actions` run in order. CEL variables: `req`
+(`Method`, `URL.Path`, `URL.RawPath`, `URL.RawQuery`, `Host`, `Proto`,
+`Headers` — canonical map of string → list), `conn` (`ClientIP`), and
+`res` (`StatusCode`, `Headers`) on the response phase. Request bodies are
+never exposed to expressions.
+
+Request-phase action types: `deny` (`status_code`, `body`),
+`ip_restrictions` (`allow`/`deny` CIDR lists; deny wins),
+`rate_limit` (`capacity`, `rate` duration, optional `bucket_key` CEL
+expressions; excess → 429), `basic_auth` (`username`, `password`,
+`realm`), `redirect` (`url`, `status_code` 301/302/303/307/308),
+`add_headers`, `remove_headers`, `log`. Response-phase: `deny`,
+`add_headers`, `remove_headers`, `log`. Unknown types, expressions that do
+not compile or do not return bool, and policies above the size cap
+(**24 KiB** wire, 16 rules/phase) MUST be rejected at `register`.
+
+The first action that produces a final response (deny, redirect, rate
+limit, auth challenge) ends the request — it never reaches the client. A
+server without policy support rejects any `register` carrying one.
 
 ## 5. Data plane
 
