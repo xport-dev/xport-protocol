@@ -3,6 +3,7 @@ RFC:           0001
 Title:         xPort Tunnel Protocol
 Author:        Sascha Klein <akyroslabs@gmail.com>
 Status:        Stable
+Updates:       none
 Supersedes:    none
 Superseded-by: none
 ```
@@ -26,8 +27,8 @@ and `MAY` are to be interpreted as described in RFC 2119.
 | client / gateway | The CLI on the developer's machine / the optional TLS-terminating edge routing by host name in front of the relay. |
 | session / host label | One registered tunnel: a public name (the first DNS label, `demo.xport.sh` → `demo`) bound to a local target for a bounded lifetime. |
 | visitor | Public HTTP client (browser, API consumer) hitting the session's URL. |
-| traffic policy | Optional per-session CEL rule set enforced by the relay on public traffic (Section 4.5). |
-| TCP session | A session registered with `mode: "tcp"`: the relay listens on a dedicated TCP port and relays raw byte streams instead of HTTP (Section 5.4). |
+| traffic policy | Optional per-session CEL rule set enforced by the relay on public traffic — [RFC-0004](RFC-0004-traffic-policy.md). |
+| TCP session | A session registered with `mode: "tcp"` that relays raw byte streams instead of HTTP — specified by [RFC-0003](RFC-0003-tcp-forwarding.md). |
 
 ## 2. Architecture
 
@@ -82,13 +83,13 @@ relay rejects the connection. Each message is one JSON text frame with a
 | Field | Type | Required | Meaning |
 | ----- | ---- | -------- | ------- |
 | `type` | string | yes | Constant `register`. |
-| `mode` | string | no | Session mode: absent/`"http"` (default) or `"tcp"`. TCP sessions relay raw byte streams over a dedicated relay TCP port (Section 5.4). With `mode: "tcp"` the fields `domain`, `password`, and `policy` MUST be absent — they are HTTP concepts and a server rejects their combination with a TCP session. Servers without TCP support reject the mode (`tcp_unavailable`). |
+| `mode` | string | no | Session mode: absent/`"http"` (default) or `"tcp"` (raw byte streams on a dedicated relay TCP port). TCP sessions are specified by [RFC-0003](RFC-0003-tcp-forwarding.md). |
 | `name` | string | no | Requested host label. Absent → server assigns a random 5-char Crockford base32 ID (`0-9 a-v` minus `i`,`l`,`u`; 32 symbols). |
 | `target` | string | no | Local service URL the client replays to, e.g. `http://localhost:3000`. |
 | `expires` | string | no | Requested lifetime as a duration string (`30m`, `2h`). Absent → default **24 h**; above the maximum (**168 h**) → rejected. |
 | `password` | string | no | Shared secret guarding the public URL (Section 5.2). |
 | `domain` | string | no | Custom domain the session additionally serves (BYOD). The server verifies the client's identity owns the domain (per its domain policy) and rejects otherwise; the `registered` `url` then carries the custom host. Absent → regular `{name}` host only. |
-| `policy` | object | no | Traffic policy (Section 4.5) enforced by the relay for this session's public traffic. The server compiles it at register and rejects the whole `register` when any rule, expression, or action is invalid. |
+| `policy` | object | no | Traffic policy enforced on this session's public traffic ([RFC-0004](RFC-0004-traffic-policy.md)). The server compiles it at register and rejects an invalid one. |
 
 A requested name MUST match `^[a-z0-9][a-z0-9-]{0,31}$` (DNS-safe:
 lowercase letters, digits, hyphens, ≤ 32 chars), MUST NOT be reserved
@@ -108,9 +109,9 @@ violation).
 Reply: `{"type":"registered","name":"demo","url":"https://demo.xport.sh",
 "expires_at":"2026-10-19T12:00:00Z"}` — `name` is the assigned name, `url`
 the public address: the URL template (default `https://{name}.xport.sh`)
-with `{name}` substituted for HTTP sessions, or `tcp://<host>:<port>` for
-TCP sessions (Section 5.4), `expires_at` RFC 3339. The relay MAY add an
-informative
+with `{name}` substituted for HTTP sessions, or a `tcp://<host>:<port>`
+address for TCP sessions ([RFC-0003](RFC-0003-tcp-forwarding.md)),
+`expires_at` RFC 3339. The relay MAY add an informative
 `capabilities` object (`max_ttl_seconds`, `name_source`, …); clients MUST
 tolerate its absence.
 
@@ -124,36 +125,14 @@ Session state is in-memory only — a relay restart drops every session and
 clients MUST re-register. Expired sessions are reaped by periodic cleanup
 (default **1 min**) and on lookup.
 
-### 4.5 Traffic policies
-
-A `policy` object holds ngrok-style rules in two phases, evaluated by the
-relay for every public request (and response) of the session. Each rule
-has a `name`, up to 8 `expressions` (CEL, ANDed; `true` matches
-everything), and 1–8 `actions` run in order, e.g.
-`{"on_http_request":[{"name":"admin-only","expressions":["req.URL.Path.startsWith('/admin')"],"actions":[{"type":"deny","config":{"status_code":403}}]}]}`. CEL variables: `req` (`Method`, `URL.Path`, `URL.RawPath`, `URL.RawQuery`,
-`Host`, `Proto`, `Headers` — canonical map of string → list), `conn`
-(`ClientIP`), and `res` (`StatusCode`, `Headers`) on the response phase.
-Request bodies are never exposed to expressions.
-
-Request-phase action types: `deny` (`status_code`, `body`), `ip_restrictions`
-(`allow`/`deny` CIDR lists, deny wins), `rate_limit` (`capacity`, `rate`
-duration, optional `bucket_key` CEL; excess → 429), `basic_auth`
-(`username`, `password`, `realm`), `redirect` (`url`, `status_code`
-301/302/303/307/308), `add_headers`, `remove_headers`, `log`. Response
-phase: `deny`, `add_headers`, `remove_headers`, `log`. Unknown types,
-non-bool or non-compiling expressions, and policies above the caps
-(**24 KiB** wire, 16 rules/phase) MUST be rejected at `register`. The
-first action producing a final response (deny, redirect, rate limit, auth
-challenge) ends the request — it never reaches the client. A server
-without policy support rejects any `register` carrying one.
-
 ## 5. Data plane
 
 Endpoint: `wss://<relay>/v1/data`, header `X-Session-Name: <name>` naming
 the session (plus the bearer token). The relay queues the connection; for
 HTTP sessions a
 queued connection carries exactly one request/response pair and is then
-closed (TCP sessions stream raw bytes instead — Section 5.4). The client SHOULD keep **4** standing data connections and replace
+closed. (TCP sessions stream raw bytes instead —
+[RFC-0003](RFC-0003-tcp-forwarding.md).) The client SHOULD keep **4** standing data connections and replace
 each as consumed (default reconnect backoff **500 ms**). The relay holds at
 most **32** queued connections per session; one that cannot be queued
 within **30 s** is refused (close code 1013). A visitor request waits at
@@ -182,29 +161,6 @@ response.
 The relay parses the response, strips hop-by-hop headers (Section 6.4),
 copies the remaining headers and status to the visitor, and streams the
 body arbitrarily long (large downloads, SSE) — no response write deadline.
-
-### 5.4 TCP forwarding (`mode: "tcp"`)
-
-For TCP sessions the relay allocates one **TCP port** from its configured
-range and listens on it for the session's lifetime; the `registered` `url`
-is `tcp://<advertised-host>:<port>`. The advertised host is server policy
-(the operator's TCP edge hostname). Every accepted TCP connection maps to
-exactly one queued data connection — the same `/v1/data` pool, queue
-limits, and acquire timeout as HTTP sessions apply.
-
-Data connections of a TCP session carry the **raw byte stream** in both
-directions over binary frames: no HTTP preamble is written and no response
-parsing happens. The client connects to the session's `target` (`host:port`,
-no scheme) and pipes bytes until either side closes; the relay mirrors that
-by piping between the visitor connection and the data connection until one
-ends. Both are then closed. A client that understands `mode` therefore
-knows the framing before it dials `/v1/data`.
-
-Whether TCP sessions are offered at all, and to which identities, is
-server policy (Section 7.3): servers MAY gate them behind entitlements and
-reject unentitled or anonymous clients (`tcp_unavailable`). The client
-SHOULD refuse to forward well-known abuse targets (e.g. remote port 25)
-on its own.
 
 ## 6. Public handler
 
@@ -277,18 +233,7 @@ Session passwords compare in constant time with per-session lockout
 Server-assigned names are unguessable; their length is server policy
 (default 5 chars from a 32-symbol alphabet, longer for anonymous tiers).
 
-### 7.5 TCP considerations
-
-TCP sessions expose raw, unauthenticated protocols to the public
-internet (databases, SSH, …). Operators SHOULD gate them behind
-entitlements, keep the allocated port range small and monitored, and
-expect scanning traffic on it. Because no HTTP layer exists, neither
-password protection nor traffic policies apply (Section 4.2); a relay
-MUST NOT pretend otherwise. Clients SHOULD block forwarding to
-well-known abuse ports (SMTP 25/465/587 at minimum) before dialing the
-target.
-
-### 7.6 Limits (defaults)
+### 7.5 Limits (defaults)
 
 | Limit | Value |
 | ----- | ----- |
@@ -300,7 +245,6 @@ target.
 | Public request header block | 1 MiB |
 | Expired-session cleanup interval | 1 min |
 | Password failures before 60 s lockout | 10 |
-| TCP port range per relay | server policy (default 12000–12999) |
 
 ## 8. IANA-style registries
 
@@ -324,8 +268,9 @@ target.
   `Host` (tunnel addressing).
 - **Error codes** (the `code` field of an `error` message, Section 4.1):
   `late_register`, `invalid_name`, `name_taken`, `name_policy`,
-  `ttl_exceeded`, `invalid_target`, `unauthorized`, `tcp_unavailable`
-  (TCP sessions not offered here, or not for this identity). Unknown codes
+  `ttl_exceeded`, `invalid_target`, `unauthorized`,
+  `tcp_unavailable` (TCP sessions — [RFC-0003](RFC-0003-tcp-forwarding.md)).
+  Unknown codes
   MUST be treated like a plain `error` message.
 
 ## 9. Versioning and extensibility

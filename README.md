@@ -31,6 +31,8 @@ The implementation repositories are:
 | --- | ----- | ------ |
 | [RFC-0001](rfcs/RFC-0001-tunnel-protocol.md) | xPort Tunnel Protocol | Stable |
 | [RFC-0002](rfcs/RFC-0002-update-manifest.md) | Release Update Manifest | Stable |
+| [RFC-0003](rfcs/RFC-0003-tcp-forwarding.md) | TCP Forwarding Extension | Stable |
+| [RFC-0004](rfcs/RFC-0004-traffic-policy.md) | Traffic Policy Extension | Stable |
 
 ### Status meanings
 

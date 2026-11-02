@@ -3,6 +3,7 @@ RFC:           0002
 Title:         Release Update Manifest
 Author:        Sascha Klein <akyroslabs@gmail.com>
 Status:        Stable
+Updates:       none
 Supersedes:    none
 Superseded-by: none
 ```

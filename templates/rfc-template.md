@@ -11,6 +11,7 @@ RFC:           NNNN
 Title:         <Protocol Name>
 Author:        <Name <email>>
 Status:        Draft
+Updates:       <RFC number this document extends, or "none">
 Supersedes:    <RFC number, or "none">
 Superseded-by: <RFC number, or "none">
 ```
