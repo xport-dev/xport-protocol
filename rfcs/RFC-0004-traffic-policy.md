@@ -55,9 +55,13 @@ Request phase: `deny` (`status_code`, `body`), `ip_restrictions`
 (`allow`/`deny` CIDR lists, deny wins), `rate_limit` (`capacity`, `rate`
 duration, optional `bucket_key` CEL; excess → 429 with Retry-After),
 `basic_auth` (`username`, `password`, `realm`), `redirect` (`url`,
-`status_code` 301/302/303/307/308), `add_headers`, `remove_headers`,
-`log` (logs the match, never the content). Response phase: `deny`
-(replaces status/body), `add_headers`, `remove_headers`, `log`.
+`status_code` 301/302/303/307/308), `custom_response` (`status_code`
+100–599, `content_type`, `body`, optional `headers` — the policy answers
+the request itself, nothing reaches the client), `url_rewrite`
+(`from`/`to` path-prefix replacement before tunneling, e.g. strip a
+`/api` prefix), `add_headers`, `remove_headers`, `log` (logs the match,
+never the content). Response phase: `deny` (replaces status/body),
+`add_headers`, `remove_headers`, `log`.
 
 Actions run in order; the first one that produces a final response
 (deny, redirect, rate limit, auth challenge) ends the request — it
