@@ -143,9 +143,13 @@ most **10 s** (acquire timeout) for a queued connection, else gets **502**.
 The relay serializes the visitor's request as an HTTP/1.1 preamble:
 `METHOD <request-target> HTTP/1.1`, headers copied verbatim with `Host`
 preserved, `Connection: close` set so the target's response is
-self-terminating, then the body streaming uncapped. *Implementation
-note*: the shipped relay bounds only the request header block (1 MiB) on
-its public listener.
+self-terminating, then the body streaming uncapped. Before writing, the
+relay sets `X-Real-IP` and `X-Forwarded-For` to the resolved visitor
+address (Section 7.3's resolution order: `CF-Connecting-IP`, else the
+first `X-Forwarded-For` entry, else the peer) so the target can tell
+visitors apart; this trusts the edge, like any reverse proxy.
+*Implementation note*: the shipped relay bounds only the request header
+block (1 MiB) on its public listener.
 
 ### 5.2 Client replay
 
@@ -265,7 +269,8 @@ Server-assigned names are unguessable; their length is server policy
   — infrastructure subdomains of the operator's public domain.
 - **Registered header names**: `Authorization` (bearer), `X-Session-Name`
   (data-plane session binding), `WWW-Authenticate` (401 challenges),
-  `Host` (tunnel addressing).
+  `Host` (tunnel addressing), `X-Forwarded-For` and `X-Real-IP`
+  (visitor address passed to the target, set by the relay).
 - **Error codes** (the `code` field of an `error` message, Section 4.1):
   `late_register`, `invalid_name`, `name_taken`, `name_policy`,
   `ttl_exceeded`, `invalid_target`, `unauthorized`,
