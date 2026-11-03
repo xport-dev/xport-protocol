@@ -275,8 +275,7 @@ Server-assigned names are unguessable; their length is server policy
   `late_register`, `invalid_name`, `name_taken`, `name_policy`,
   `ttl_exceeded`, `invalid_target`, `unauthorized`,
   `tcp_unavailable` (TCP sessions — [RFC-0003](RFC-0003-tcp-forwarding.md)).
-  Unknown codes
-  MUST be treated like a plain `error` message.
+  Unknown codes MUST be treated like a plain `error` message.
 
 ## 9. Versioning and extensibility
 
