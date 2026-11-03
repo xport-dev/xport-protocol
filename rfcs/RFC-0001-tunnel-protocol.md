@@ -37,7 +37,6 @@ the relay never dials out. Three planes exist: **control** (`/v1/control`:
 registration, heartbeats, teardown), **data** (`/v1/data`: standing
 connections the relay consumes one request each), and **public** (`/`:
 visitor HTTP traffic routed by host label).
-
 ```text
 visitor ──HTTPS──> gateway? ──> relay ──WS(data)──> client ──HTTP──> target
                         ▲              ▲──WS(control)──┘
