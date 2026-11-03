@@ -85,7 +85,7 @@ relay rejects the connection. Each message is one JSON text frame with a
 | `mode` | string | no | Session mode: absent/`"http"` (default) or `"tcp"` (raw byte streams on a dedicated relay TCP port). TCP sessions are specified by [RFC-0003](RFC-0003-tcp-forwarding.md). |
 | `name` | string | no | Requested host label. Absent → server assigns a random 5-char Crockford base32 ID (`0-9 a-v` minus `i`,`l`,`u`; 32 symbols). |
 | `target` | string | no | Local service URL the client replays to, e.g. `http://localhost:3000`. |
-| `expires` | string | no | Requested lifetime as a duration string (`30m`, `2h`). Absent → default **24 h**; above the maximum (**168 h**) → rejected. |
+| `expires` | string | no | Requested lifetime as a duration string (`30m`, `2h`). Absent → default **24 h**; above the maximum (**168 h**) → rejected. The relay MAY enforce a lower per-tier cap (e.g. 48 h for anonymous/free plans, the full maximum for paid plans). |
 | `password` | string | no | Shared secret guarding the public URL (Section 5.2). |
 | `domain` | string | no | Custom domain the session additionally serves (BYOD). The server verifies the client's identity owns the domain (per its domain policy) and rejects otherwise; the `registered` `url` then carries the custom host. Absent → regular `{name}` host only. |
 | `policy` | object | no | Traffic policy enforced on this session's public traffic ([RFC-0004](RFC-0004-traffic-policy.md)). The server compiles it at register and rejects an invalid one. |
