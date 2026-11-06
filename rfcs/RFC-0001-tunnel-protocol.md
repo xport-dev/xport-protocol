@@ -124,6 +124,20 @@ Session state is in-memory only — a relay restart drops every session and
 clients MUST re-register. Expired sessions are reaped by periodic cleanup
 (default **1 min**) and on lookup.
 
+#### Session recovery
+
+Clients MAY transparently recover an involuntarily lost session (network
+interruption, relay restart): re-open the control connection and send
+`register` again, proposing the lost `name` with an `expires` no longer
+than the session's remaining lifetime. The relay treats recovery like any
+re-registration — first-come-first-served, tier caps re-checked — so a
+recovered session is a *new* session carrying only the remaining time,
+never a fresh full lifetime. A `name_taken` rejection after the loss is
+the client's problem: it MAY fall back to an empty name (fresh random
+name, new URL) and MUST surface the changed URL to the user. Clients
+SHOULD stop recovering once the remaining lifetime drops below one
+minute and MUST NOT revive an expired session.
+
 ## 5. Data plane
 
 Endpoint: `wss://<relay>/v1/data`, header `X-Session-Name: <name>` naming
