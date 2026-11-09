@@ -112,7 +112,14 @@ with `{name}` substituted for HTTP sessions, or a `tcp://<host>:<port>`
 address for TCP sessions ([RFC-0003](RFC-0003-tcp-forwarding.md)),
 `expires_at` RFC 3339. The relay MAY add an informative
 `capabilities` object (`max_ttl_seconds`, `name_source`, …); clients MUST
-tolerate its absence.
+tolerate its absence. Hosted relays also send `plan` (the account plan
+behind the session token: `free`, `pro`, `team`, `enterprise`, …;
+anonymous and free-tier tokens get `"free"`) so clients can gate
+plan-gated features (e.g. local branding overrides, custom page
+templates) without a second round-trip; clients MUST treat an absent
+`plan` as `"free"` when talking to the hosted relay and MUST NOT gate
+features on relays they do not operate. Self-hosted relays MAY omit the
+field.
 
 ### 4.4 Heartbeats and lifecycle
 
