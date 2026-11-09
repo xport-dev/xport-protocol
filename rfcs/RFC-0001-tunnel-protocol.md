@@ -138,6 +138,13 @@ name, new URL) and MUST surface the changed URL to the user. Clients
 SHOULD stop recovering once the remaining lifetime drops below one
 minute and MUST NOT revive an expired session.
 
+Servers SHOULD allow **reclaiming a random-shaped name** — a name with
+exactly the shape of the server's own random-name generator (length and
+reduced alphabet of the requesting tier): session recovery re-proposes
+the previously assigned random name, which is an ephemeral assignment,
+never a (possibly paid) custom name. A live session still holding the
+name rejects the reclaim with `name_taken` as usual.
+
 ## 5. Data plane
 
 Endpoint: `wss://<relay>/v1/data`, header `X-Session-Name: <name>` naming
