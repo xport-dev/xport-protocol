@@ -5,8 +5,10 @@
 
 # xPort Protocol Specifications
 
+*Developed and maintained by HostAtlas Technologies LLC, an Akyros Labs subsidiary.*
+
 This repository is the **normative specification** of the protocols spoken by
-the [xPort](https://xport.sh) tunneling stack: the wire protocol between the
+the [xPort](https://xport.dev) tunneling stack: the wire protocol between the
 CLI client and the relay, and the signed release update manifest served to
 self-updating clients.
 
@@ -19,7 +21,10 @@ The implementation repositories are:
 | Repository | Role |
 | ---------- | ---- |
 | [xport-dev/xport-relay](https://github.com/xport-dev/xport-relay) | The relay server (public edge, control plane, data plane) |
-| [xport-dev/xport-cli](https://github.com/xport-dev/xport-cli) | The CLI client that opens tunnels |
+| [xport-dev/xport-gateway](https://github.com/xport-dev/xport-gateway) | The public edge that routes `*.xport.sh` traffic to relays |
+
+The CLI client is proprietary; RFC-0001 specifies the complete wire
+protocol between it and the relay.
 
 > The original design spec for the tunnel protocol lives in the documentation
 > site and is a **decision record, not a description of shipped behaviour**.
@@ -52,4 +57,8 @@ discuss, and let a maintainer move the document through the status table.
 ## License
 
 Business Source License 1.1 — see [LICENSE](LICENSE). Change date is four
-years from publication of each version; the change license is Apache-2.0.
+years from publication of each version; the change license is the
+Apache License 2.0. Implementing these specifications in production is
+explicitly permitted (Additional Use Grant).
+
+Copyright (c) 2026 HostAtlas Technologies LLC, an Akyros Labs subsidiary.

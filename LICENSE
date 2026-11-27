@@ -10,7 +10,9 @@ Parameters
 Licensor:             HostAtlas Technologies LLC, an Akyros Labs subsidiary
 Licensed Work:        xPort Protocol Specifications
                       The Licensed Work is (c) 2026 HostAtlas Technologies LLC
-Additional Use Grant: None
+Additional Use Grant: You may implement the specifications in this
+                      repository in production, including as part of
+                      commercial or hosted services.
 Change Date:          Four years from the date the Licensed Work is published
 Change License:       Apache License 2.0
 
