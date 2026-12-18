@@ -106,7 +106,9 @@ violation).
 ### 4.3 `registered`
 
 Reply: `{"type":"registered","name":"demo","url":"https://demo.xport.sh",
-"expires_at":"2026-10-19T12:00:00Z"}` — `name` is the assigned name, `url`
+"expires_at":"2026-10-19T12:00:00Z","data_token":"<secret>"}` — `name` is
+the assigned name, `data_token` the per-session data-plane secret
+(Section 5), `url`
 the public address: the URL template (default `https://{name}.xport.sh`)
 with `{name}` substituted for HTTP sessions, or a `tcp://<host>:<port>`
 address for TCP sessions ([RFC-0003](RFC-0003-tcp-forwarding.md)),
@@ -155,7 +157,15 @@ name rejects the reclaim with `name_taken` as usual.
 ## 5. Data plane
 
 Endpoint: `wss://<relay>/v1/data`, header `X-Session-Name: <name>` naming
-the session (plus the bearer token). The relay queues the connection; for
+the session and `X-Data-Token: <data_token>` proving the caller is the
+client that registered it (plus the bearer token). Session names are
+public — they are the visitor-facing host label — so the name alone MUST
+NOT bind a data connection: the relay generates `data_token` at
+registration (at least 128 bits from a CSPRNG), returns it only in the
+`registered` reply, compares it in constant time, and refuses a missing
+or wrong token with **403** before the WebSocket upgrade. A recovered
+session (Section 4.4) gets a fresh token; a client that receives 403
+SHOULD re-register rather than redial. The relay queues the connection; for
 HTTP sessions a
 queued connection carries exactly one request/response pair and is then
 closed. (TCP sessions stream raw bytes instead —
@@ -295,7 +305,8 @@ Server-assigned names are unguessable; their length is server policy
 - **Reserved host labels**: `www`, `api`, `docs`, `relay`, `status`, `app`
   — infrastructure subdomains of the operator's public domain.
 - **Registered header names**: `Authorization` (bearer), `X-Session-Name`
-  (data-plane session binding), `WWW-Authenticate` (401 challenges),
+  (data-plane session name), `X-Data-Token` (data-plane session binding),
+  `WWW-Authenticate` (401 challenges),
   `Host` (tunnel addressing), `X-Forwarded-For` and `X-Real-IP`
   (visitor address passed to the target, set by the relay).
 - **Error codes** (the `code` field of an `error` message, Section 4.1):
@@ -320,7 +331,7 @@ client                        relay                      visitor
   |-- WS /v1/control + Bearer -->|
   |-- {"type":"register",...}--->|
   |<-- {"type":"registered"}-----|
-  |-- WS /v1/data (x4) + X-Session-Name
+  |-- WS /v1/data (x4) + X-Session-Name + X-Data-Token
   |== standby pool queued ======>|
   |                              |<---- GET /api/demo ------|
   |<== HTTP/1.1 preamble =========|
